@@ -1,0 +1,150 @@
+class_name SoundFX
+extends Node
+## 외부 오디오 에셋 없이도 즉석에서 PCM 파형(Square/Saw/Noise)을 생성하여
+## 8비트 승리 팡파르(3초 후 뚝 끊김), 마을 대피 사이렌, 타자기 효과음, 평화 불꽃놀이 차임을 재생합니다.
+
+const SAMPLE_RATE: int = 22050
+var _player: AudioStreamPlayer
+var _blip_player: AudioStreamPlayer
+
+
+func _ready() -> void:
+	_player = AudioStreamPlayer.new()
+	_player.volume_db = -8.0
+	add_child(_player)
+
+	_blip_player = AudioStreamPlayer.new()
+	_blip_player.volume_db = -15.0
+	add_child(_blip_player)
+
+
+func stop_all() -> void:
+	if _player and _player.playing:
+		_player.stop()
+	if _blip_player and _blip_player.playing:
+		_blip_player.stop()
+
+
+func play_typewriter_blip(pitch_hz: float = 660.0) -> void:
+	var stream := _build_square_tone([{"freq": pitch_hz, "dur": 0.025}], 0.25)
+	_blip_player.stream = stream
+	_blip_player.play()
+
+
+func play_peace_chime() -> void:
+	var notes := [
+		{"freq": 523.25, "dur": 0.08}, # C5
+		{"freq": 659.25, "dur": 0.08}, # E5
+		{"freq": 783.99, "dur": 0.10}, # G5
+		{"freq": 1046.50, "dur": 0.18} # C6
+	]
+	_player.stream = _build_square_tone(notes, 0.35)
+	_player.play()
+
+
+func play_skill_unlock() -> void:
+	var notes := [
+		{"freq": 440.0, "dur": 0.07},
+		{"freq": 554.37, "dur": 0.07},
+		{"freq": 659.25, "dur": 0.14}
+	]
+	_player.stream = _build_square_tone(notes, 0.35)
+	_player.play()
+
+
+func play_war_alarm(archetype: int) -> void:
+	var notes: Array = []
+	match archetype:
+		ThemeProfile.Archetype.AGRI_WELFARE:
+			# 마을 대피 사이렌
+			notes = [
+				{"freq": 480.0, "dur": 0.16},
+				{"freq": 640.0, "dur": 0.16},
+				{"freq": 480.0, "dur": 0.16},
+				{"freq": 640.0, "dur": 0.20}
+			]
+		ThemeProfile.Archetype.INDUSTRY_WAR:
+			# 강철 비상 클랙슨
+			notes = [
+				{"freq": 220.0, "dur": 0.14},
+				{"freq": 0.0, "dur": 0.04},
+				{"freq": 220.0, "dur": 0.14},
+				{"freq": 165.0, "dur": 0.22}
+			]
+		ThemeProfile.Archetype.TECH_TRADE:
+			# 디지털 시스템 에러 비프
+			notes = [
+				{"freq": 1200.0, "dur": 0.06},
+				{"freq": 320.0, "dur": 0.08},
+				{"freq": 1440.0, "dur": 0.06},
+				{"freq": 240.0, "dur": 0.18}
+			]
+		_:
+			# 독재 확성기 진군 나팔
+			notes = [
+				{"freq": 392.0, "dur": 0.12},
+				{"freq": 392.0, "dur": 0.12},
+				{"freq": 523.25, "dur": 0.24}
+			]
+	_player.stream = _build_square_tone(notes, 0.42)
+	_player.play()
+
+
+## <잿빛 왕관 — 전쟁의 영수증> 전용: 3초간 경쾌한 8비트 승리 팡파르 연주 후 뚝 끊김!
+func play_8bit_victory_fanfare() -> void:
+	var notes := [
+		{"freq": 523.25, "dur": 0.14}, # C5
+		{"freq": 523.25, "dur": 0.14}, # C5
+		{"freq": 523.25, "dur": 0.14}, # C5
+		{"freq": 523.25, "dur": 0.36}, # C5
+		{"freq": 415.30, "dur": 0.32}, # G#4
+		{"freq": 466.16, "dur": 0.32}, # A#4
+		{"freq": 523.25, "dur": 0.22}, # C5
+		{"freq": 466.16, "dur": 0.12}, # A#4
+		{"freq": 523.25, "dur": 0.85}, # C5 (길게 울리다가 3초 시점에 뚝 끊김)
+	]
+	_player.stream = _build_square_tone(notes, 0.45)
+	_player.play()
+
+
+func _build_square_tone(notes: Array, amplitude: float = 0.35) -> AudioStreamWAV:
+	var total_samples := 0
+	for n: Dictionary in notes:
+		total_samples += int(float(n.get("dur", 0.1)) * float(SAMPLE_RATE))
+
+	var data := PackedByteArray()
+	data.resize(total_samples * 2) # 16-bit signed PCM
+
+	var write_idx := 0
+	var phase := 0.0
+	for n: Dictionary in notes:
+		var freq: float = float(n.get("freq", 440.0))
+		var dur: float = float(n.get("dur", 0.1))
+		var count := int(dur * float(SAMPLE_RATE))
+		for i in range(count):
+			var sample_val := 0.0
+			if freq > 10.0:
+				phase += freq / float(SAMPLE_RATE)
+				var frac: float = phase - floorf(phase)
+				# 부드러운 레트로 파형 (사인파 + 약한 삼각파 혼합) 및 어택/릴리즈 엔벨로프로 틱 소리 제거
+				var sine_w := sin(frac * TAU)
+				var tri_w := 1.0 - 4.0 * absf(frac - 0.5)
+				sample_val = (sine_w * 0.65 + tri_w * 0.35) * amplitude
+				var norm_t := float(i) / float(maxi(1, count))
+				var attack := minf(1.0, float(i) / 80.0)
+				var release := minf(1.0, float(count - i) / 140.0)
+				var env := attack * release * (1.0 - norm_t * 0.35)
+				sample_val *= env
+			var pcm16 := clampi(int(sample_val * 32767.0), -32768, 32767)
+			if pcm16 < 0:
+				pcm16 += 65536
+			data[write_idx] = pcm16 & 0xFF
+			data[write_idx + 1] = (pcm16 >> 8) & 0xFF
+			write_idx += 2
+
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.stereo = false
+	wav.data = data
+	return wav

@@ -1,0 +1,29 @@
+[gd_scene format=3 uid="uid://nvin8efn3vp1"]
+
+[ext_resource type="Script" path="res://scripts/pixel_art_test.gd" id="1_script"]
+[ext_resource type="TileSet" uid="uid://dcqsaqauus3w5" path="res://assets/tiny_battle/tiny_battle_tile_set.tres" id="2_tileset"]
+
+[node name="PixelArtTest" type="Node2D" unique_id=1628160296]
+script = ExtResource("1_script")
+
+[node name="TerrainLayer" type="TileMapLayer" parent="." unique_id=1521047273]
+texture_filter = 1
+tile_set = ExtResource("2_tileset")
+
+[node name="Units" type="Node2D" parent="." unique_id=2024420390]
+texture_filter = 1
+
+[node name="Camera2D" type="Camera2D" parent="." unique_id=1363690205]
+anchor_mode = 0
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=1746066667]
+
+[node name="StatusLabel" type="Label" parent="HUD" unique_id=1356164045]
+offset_left = 4.0
+offset_top = 2.0
+offset_right = 240.0
+offset_bottom = 18.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 2
+theme_override_font_sizes/font_size = 8
+text = "2D PIXEL ART CHECK | 320x180 | NEAREST"

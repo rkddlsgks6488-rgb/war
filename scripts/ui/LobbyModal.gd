@@ -973,13 +973,14 @@ func _on_lobby_updated(players: Dictionary) -> void:
 	for uid_var: Variant in players.keys():
 		var p: Dictionary = players[uid_var]
 		var role_tag := "[color=#FCD34D][b]🎓 교사[/b][/color]" if bool(p.get("is_host", false)) else "[color=#7DD3FC]🧑‍🎓 학생[/color]"
-		var nid := int(p.get("nation_id", 0))
+		var nid := int(p.get("nation_id", -1))
 		var my_tag := " [b](나)[/b]" if str(uid_var) == NetworkManager.local_uid else ""
-		lines.append("• %s  [b]%s[/b]%s — 국가 #%d" % [
+		var slot_str := ("국가 #%d" % (nid + 1)) if nid >= 0 else "대기 중"
+		lines.append("• %s  [b]%s[/b]%s — %s" % [
 			role_tag,
 			str(p.get("name", "참여자")),
 			my_tag,
-			nid + 1
+			slot_str
 		])
 
 	var joined := "\n".join(lines) if not lines.is_empty() else "(접속 대기 중인 친구가 아직 없습니다)"

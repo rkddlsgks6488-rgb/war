@@ -48,6 +48,8 @@ var register_retry_timer: float = 0.0
 var host_keepalive_timer: float = 0.0
 var last_student_hb_wall: float = 0.0
 var roster_prune_timer: float = 0.0
+var _snapshot_cooldown: float = 0.0
+var _pending_snapshot: bool = false
 
 ## 접속자 명단: uid (String) -> {"uid": String, "peer_id": int, "name": String, "nation_id": int, "archetype": int, "is_host": bool, "last_seen": float}
 var connected_players: Dictionary = {}
@@ -108,6 +110,11 @@ func _notification(what: int) -> void:
 func _process(delta: float) -> void:
 	if play_mode in ["host", "client"] and is_multiplayer_active:
 		_poll_websocket(delta)
+	if is_host and _snapshot_cooldown > 0.0:
+		_snapshot_cooldown = maxf(0.0, _snapshot_cooldown - delta)
+		if _snapshot_cooldown <= 0.0 and _pending_snapshot:
+			_pending_snapshot = false
+			broadcast_world_snapshot(GameManager.build_world_snapshot())
 
 
 # =============================================================================
@@ -359,7 +366,7 @@ func _on_mqtt_connected() -> void:
 		room_code_ready.emit(room_code)
 		_relay_to_all({"cmd": "sync_roster", "roster": connected_players})
 		if host_simulation_started:
-			_relay_to_all({"cmd": "world_snapshot", "snapshot": GameManager.build_world_snapshot()})
+			_relay_to_all({"cmd": "world_snapshot", "snapshot": GameManager.build_world_snapshot(true)})
 		connection_status_changed.emit(
 			"방 코드: %s 열림 (%s · 접속 %d명)" % [room_code, get_active_broker_label(), connected_players.size()],
 			true
@@ -512,13 +519,17 @@ func _on_mqtt_message(_topic: String, msg_str: String) -> void:
 # =============================================================================
 
 func _allocate_nation_slot(uid: String) -> int:
-	if connected_players.has(uid):
-		return int(connected_players[uid].get("nation_id", 0))
+	if not host_simulation_started:
+		return -1
+	if connected_players.has(uid) and int(connected_players[uid].get("nation_id", -1)) >= 0:
+		return int(connected_players[uid].get("nation_id", -1))
 	if host_assignments.has(uid):
 		return int(host_assignments[uid])
 	var used: Dictionary = {}
 	for k: Variant in connected_players.keys():
-		used[int(connected_players[k].get("nation_id", -1))] = true
+		var nid := int(connected_players[k].get("nation_id", -1))
+		if nid >= 0:
+			used[nid] = true
 	var max_slots := maxi(host_nation_count, MAX_CLIENTS)
 	for i in range(max_slots):
 		if not used.has(i):
@@ -557,7 +568,7 @@ func _handle_relay_payload(from_pid: int, from_uid: String, p: Dictionary) -> vo
 					"nation_count": host_nation_count,
 					"map_seed": host_map_seed,
 					"assignments": host_assignments,
-					"snapshot": GameManager.build_world_snapshot() if host_simulation_started else {}
+					"snapshot": GameManager.build_world_snapshot(true) if host_simulation_started else {}
 				})
 				_relay_to_all({"cmd": "sync_roster", "roster": connected_players})
 				connection_status_changed.emit(
@@ -730,10 +741,15 @@ func broadcast_start_simulation(nation_count: int, map_seed: int, ai_fill_empty:
 	lobby_updated.emit(connected_players)
 
 
-## 호스트가 게임 상태 스냅샷을 전 클라이언트에 동기화 (틱/액션/교사 제어 발생 시)
+## 호스트가 게임 상태 스냅샷을 전 클라이언트에 동기화 (과도한 연속 호출은 0.35초 스로틀로 병합)
 func broadcast_world_snapshot(snapshot: Dictionary) -> void:
 	if not is_multiplayer_active or not is_host or not ws_connected:
 		return
+	if _snapshot_cooldown > 0.0:
+		_pending_snapshot = true
+		return
+	_snapshot_cooldown = 0.35
+	_pending_snapshot = false
 	_relay_to_all({
 		"cmd": "world_snapshot",
 		"snapshot": snapshot

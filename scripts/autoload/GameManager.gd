@@ -54,6 +54,9 @@ var nations: Dictionary = {}                 ## nation_id (int) -> NationData
 var skill_catalog: Dictionary = {}           ## skill_id (String) -> SkillNodeData
 var theme_presets: Dictionary = {}           ## Archetype -> ThemeProfile
 var map_data: Dictionary = {}
+var _territory_revision: int = 1             ## 영토 셀이 실제로 변경될 때만 증가
+var _last_broadcast_terr_rev: int = -1       ## 호스트가 마지막으로 RLE 송신한 영토 리비전
+var _client_terr_rev: int = -1               ## 클라이언트가 마지막으로 반영한 영토 리비전
 
 ## 전 대륙 글로벌 역설/평화 지표
 var total_battles_count: int = 0
@@ -83,6 +86,9 @@ func start_new_simulation(p_nation_count: int = 12, p_seed: int = 20261124, p_ai
 	_tick_accum_seconds = 0.0
 	_ai_accum_seconds = 0.0
 	total_ticks_elapsed = 0
+	_territory_revision += 1
+	_last_broadcast_terr_rev = -1
+	_client_terr_rev = _territory_revision
 
 	total_battles_count = 0
 	total_peace_actions_count = 0
@@ -1061,7 +1067,9 @@ func _conquer_territory_cells(attacker_id: int, defender_id: int, max_cells: int
 		taken += 1
 
 	# 인접국 & 해안선 여부 재계산
-	_rebuild_neighbor_graph_from_grid()
+	if taken > 0:
+		_territory_revision += 1
+		_rebuild_neighbor_graph_from_grid()
 	return taken
 
 
@@ -1332,7 +1340,9 @@ func _restore_liberated_cells(actor_id: int, target_id: int, restore_count: int)
 		actor.territory_cells.erase(c)
 		target.territory_cells.append(c)
 		restored += 1
-	_rebuild_neighbor_graph_from_grid()
+	if restored > 0:
+		_territory_revision += 1
+		_rebuild_neighbor_graph_from_grid()
 	return restored
 
 
@@ -1687,7 +1697,7 @@ func _decode_owner_grid_rle(rle: Array) -> Array:
 	return grid
 
 
-func build_world_snapshot() -> Dictionary:
+func build_world_snapshot(force_full_territory: bool = false) -> Dictionary:
 	var n_states: Dictionary = {}
 	for nid: int in nations.keys():
 		var n: NationData = nations[nid]
@@ -1724,7 +1734,7 @@ func build_world_snapshot() -> Dictionary:
 			"garrison": n.occupation_garrison_level,
 			"res_unrest": n.resistance_unrest
 		}
-	return {
+	var snap := {
 		"year": current_year,
 		"era": current_era,
 		"elapsed": snappedf(elapsed_game_seconds, 0.1),
@@ -1737,9 +1747,14 @@ func build_world_snapshot() -> Dictionary:
 		"peace_union": peace_union_achieved,
 		"pollution": global_pollution_halved,
 		"climate": climate_refugee_crisis_active,
-		"owner_rle": _encode_owner_grid_rle(map_data.get("owner_grid", [])),
+		"terr_rev": _territory_revision,
 		"nations": n_states
 	}
+	# 영토 셀이 실제로 바뀐 경우(또는 신규 입장자 전체 동기화)에만 RLE 그리드 전송
+	if force_full_territory or _territory_revision != _last_broadcast_terr_rev:
+		snap["owner_rle"] = _encode_owner_grid_rle(map_data.get("owner_grid", []))
+		_last_broadcast_terr_rev = _territory_revision
+	return snap
 
 
 func apply_world_snapshot(snap: Dictionary) -> void:
@@ -1757,11 +1772,14 @@ func apply_world_snapshot(snap: Dictionary) -> void:
 	global_pollution_halved = bool(snap.get("pollution", global_pollution_halved))
 	climate_refugee_crisis_active = bool(snap.get("climate", climate_refugee_crisis_active))
 
-	# RLE 압축 그리드 복원 및 각 국가별 territory_cells 재구축
+	# 영토 리비전이 바뀐 경우에만 RLE 압축 그리드 복원 및 인접 그래프 재계산
+	var incoming_rev := int(snap.get("terr_rev", _client_terr_rev))
 	var rle: Array = snap.get("owner_rle", [])
-	if not rle.is_empty() and not map_data.is_empty():
+	if not rle.is_empty() and incoming_rev != _client_terr_rev and not map_data.is_empty():
 		var decoded_grid := _decode_owner_grid_rle(rle)
 		if not decoded_grid.is_empty():
+			_client_terr_rev = incoming_rev
+			_territory_revision = incoming_rev
 			map_data["owner_grid"] = decoded_grid
 			for nid: int in nations.keys():
 				(nations[nid] as NationData).territory_cells.clear()

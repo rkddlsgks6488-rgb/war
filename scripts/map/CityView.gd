@@ -349,6 +349,14 @@ func open_for_nation(nation_id: int) -> void:
 		_canvas_area.queue_redraw()
 
 
+func refresh_live_view() -> void:
+	if not visible:
+		return
+	_refresh_header()
+	if _canvas_area:
+		_canvas_area.queue_redraw()
+
+
 func close_city_view() -> void:
 	visible = false
 

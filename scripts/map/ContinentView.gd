@@ -87,6 +87,7 @@ var _explosion_effects: Array[Dictionary] = []    ## 4프레임 픽셀 폭발 �
 var _char_bank: CharacterSpriteBank = null
 var _city_bank: CitySpriteBank = null
 var _city_slots_by_nation: Dictionary = {} ## nation_id -> Array[Dictionary] (경제 성장 시 1개씩 확장되는 도시 슬롯)
+var _last_pixel_signature: String = ""
 
 
 func _ready() -> void:
@@ -103,6 +104,7 @@ func rebuild_from_game_manager() -> void:
 	_active_unit_transits.clear()
 	_fireworks_effects.clear()
 	_explosion_effects.clear()
+	_last_pixel_signature = ""
 	_map_image = Image.create(MapGenerator.GRID_WIDTH * 2, MapGenerator.GRID_HEIGHT * 2, false, Image.FORMAT_RGBA8)
 	_map_texture = ImageTexture.create_from_image(_map_image)
 
@@ -110,7 +112,6 @@ func rebuild_from_game_manager() -> void:
 		selected_target_nation_id = 1 if GameManager.nations.has(1) else 0
 
 	_init_nation_cities()
-	_init_pixel_citizens()
 	_init_nation_buildings()
 	_init_naval_bases()
 	_init_air_bases()
@@ -123,14 +124,33 @@ func set_lod_mode(micro: bool) -> void:
 	queue_redraw()
 
 
-## 국가 상태(평화 초록 / 전쟁 붉은빛 / 검게 탄 잿빛 폐허 / 멸망)에 맞춰 픽셀 지형 텍스처 갱신
+## 국가 상태(평화 초록 / 전쟁 붉은빛 / 검게 탄 잿빛 폐허 / 멸망)에 맞춰 픽셀 지형 텍스처 갱신 (변경 시에만 재계산)
 func refresh_territory_pixels() -> void:
 	if _map_image == null or GameManager.map_data.is_empty():
 		return
 
+	var nations: Dictionary = GameManager.nations
+	var sig_parts: PackedStringArray = [
+		str(GameManager._territory_revision),
+		str(GameManager.local_player_nation_id),
+		str(selected_target_nation_id)
+	]
+	for nid: int in nations.keys():
+		var nd: NationData = nations[nid]
+		sig_parts.append("%d:%d:%d:%d" % [
+			nid,
+			int(nd.territory_state),
+			1 if nd.is_devastated_ruin else 0,
+			1 if nd.is_collapsed else 0
+		])
+	var new_sig := "|".join(sig_parts)
+	if new_sig == _last_pixel_signature:
+		queue_redraw()
+		return
+	_last_pixel_signature = new_sig
+
 	var terrain_grid: Array = GameManager.map_data["terrain_grid"]
 	var owner_grid: Array = GameManager.map_data["owner_grid"]
-	var nations: Dictionary = GameManager.nations
 
 	for y in range(MapGenerator.GRID_HEIGHT):
 		for x in range(MapGenerator.GRID_WIDTH):
@@ -556,41 +576,7 @@ func _process(delta: float) -> void:
 	var scaled_delta := delta * GameManager.speed_multiplier
 	_anim_time += scaled_delta
 
-	# 1. 픽셀 주민 영토 전역(도시와 마을 사이) 순회 이동 업데이트
-	for nid: int in _citizens_by_nation.keys():
-		if not GameManager.nations.has(nid):
-			continue
-		var nation: NationData = GameManager.nations[nid]
-		var citizens: Array = _citizens_by_nation[nid]
-		var slots: Array = _city_slots_by_nation.get(nid, [])
-		var active_cities := mini(nation.get_target_city_count(), slots.size())
-		var cells := nation.territory_cells
-
-		for c: Dictionary in citizens:
-			var pos: Vector2 = c["pos"]
-			var goal: Vector2 = c.get("goal", nation.capital_position)
-			var to_goal := goal - pos
-			if to_goal.length() < 10.0 or randf() < 0.008:
-				# 활성화된 도시 중 하나 또는 영토 내 임의의 셀을 새 목적지로 선택
-				if active_cities > 1 and randf() < 0.55:
-					var pick_city: Dictionary = slots[randi() % active_cities]
-					goal = (pick_city["pos"] as Vector2) + Vector2(randf_range(-24.0, 24.0), randf_range(-18.0, 18.0))
-				elif not cells.is_empty():
-					var rc: Vector2i = cells[randi() % cells.size()]
-					goal = (Vector2(rc.x, rc.y) + Vector2(0.5, 0.5)) * float(MapGenerator.CELL_PIXEL_SIZE)
-				else:
-					goal = nation.capital_position + Vector2(randf_range(-60.0, 60.0), randf_range(-60.0, 60.0))
-				c["goal"] = goal
-				to_goal = goal - pos
-
-			var dir := to_goal.normalized()
-			if dir == Vector2.ZERO:
-				dir = Vector2(1, 0)
-			var spd := 20.0
-			c["vel"] = dir * spd
-			c["pos"] = pos + dir * spd * scaled_delta
-
-	# 2. 기차 / 무역선 / 군사 유닛 이동
+	# 1. 기차 / 무역선 / 군사 유닛 이동
 	for i in range(_active_unit_transits.size() - 1, -1, -1):
 		var tr: Dictionary = _active_unit_transits[i]
 		tr["progress"] = float(tr["progress"]) + float(tr["speed"]) * scaled_delta

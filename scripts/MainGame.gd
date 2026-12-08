@@ -639,7 +639,7 @@ func _connect_game_manager_signals() -> void:
 		continent_view.refresh_territory_pixels()
 		if city_view.visible and (city_view.inspected_nation_id == def_id or city_view.inspected_nation_id == att_id):
 			city_view.trigger_bombardment_vfx()
-			city_view.open_for_nation(city_view.inspected_nation_id)
+			city_view.refresh_live_view()
 		camera_ctrl.trigger_camera_shake(11.0 if outcome == "repelled" else (9.0 if unit_type == "air_force" else 5.0))
 		narration_bar.show_narration("전선 긴급 보고", str(payload.get("message", "")), GameManager.get_local_nation().archetype)
 		_refresh_world_atmosphere()
@@ -687,13 +687,12 @@ func _connect_game_manager_signals() -> void:
 	)
 	NetworkManager.state_snapshot_received.connect(func(snap: Dictionary):
 		GameManager.apply_world_snapshot(snap)
-		continent_view.refresh_territory_pixels()
 		_refresh_world_atmosphere()
 		_refresh_hud()
 		if skill_tree_modal.visible:
 			skill_tree_modal.refresh_tree_state()
 		if city_view.visible:
-			city_view.open_for_nation(city_view.inspected_nation_id)
+			city_view.refresh_live_view()
 	)
 	NetworkManager.lobby_updated.connect(func(_players: Dictionary):
 		_refresh_multiplayer_ui()

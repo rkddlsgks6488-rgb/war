@@ -60,11 +60,20 @@ func load_all() -> void:
 
 func _load_and_slice_sheet(res_path: String, min_row_h: int, min_col_w: int) -> Array:
 	var abs_path := ProjectSettings.globalize_path(res_path)
-	var img := Image.load_from_file(abs_path)
+	var img: Image = null
+	if FileAccess.file_exists(abs_path):
+		img = Image.load_from_file(abs_path)
+	if img == null or img.is_empty():
+		var tex: Texture2D = ResourceLoader.load(res_path)
+		if tex == null:
+			return []
+		img = tex.get_image()
 	if img == null or img.is_empty():
 		return []
 
 	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
 	_remove_background_flood_fill(img)
 

@@ -15,7 +15,9 @@ var ruined_buildings: Array[AtlasTexture] = []       ## Row 3: 전쟁으로 파�
 
 func load_and_slice() -> bool:
 	var abs_path := ProjectSettings.globalize_path(SHEET_PATH)
-	var img := Image.load_from_file(abs_path)
+	var img: Image = null
+	if FileAccess.file_exists(abs_path):
+		img = Image.load_from_file(abs_path)
 	if img == null or img.is_empty():
 		var tex: Texture2D = ResourceLoader.load(SHEET_PATH)
 		if tex == null:
@@ -25,6 +27,8 @@ func load_and_slice() -> bool:
 		return false
 
 	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
 
 	_remove_background_flood_fill(img)
